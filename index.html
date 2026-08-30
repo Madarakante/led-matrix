@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>32x8 LED Matrix Controller</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;font-family:system-ui,sans-serif;background:#111;color:#e0e0e0;user-select:none}
+.wrap{display:flex;flex-direction:column;width:100%;height:100%;min-height:100vh}
+@media(min-width:768px){.wrap{flex-direction:row}}
+.side{width:100%;background:#1a1a2e;padding:6px;display:flex;flex-direction:row;flex-wrap:wrap;gap:5px;border-bottom:2px solid #0f3460;flex-shrink:0}
+@media(min-width:768px){.side{width:190px;min-width:190px;height:100%;flex-direction:column;flex-wrap:nowrap;border-bottom:none;border-right:2px solid #0f3460;overflow-y:auto}}
+.side h1{font-size:11px;text-align:center;color:#e94560;padding-bottom:4px;border-bottom:1px solid #0f3460;width:100%}
+.g{background:#111;border-radius:4px;padding:5px;flex:1;min-width:120px}
+@media(min-width:768px){.g{width:100%;flex:none}}
+.g label{display:block;font-size:8px;text-transform:uppercase;color:#666;margin-bottom:3px}
+.row{display:flex;gap:3px;flex-wrap:wrap}
+.b{padding:3px 6px;border:1px solid #0f3460;background:#1a1a2e;color:#ccc;border-radius:3px;cursor:pointer;font-size:9px}
+.b:hover{background:#0f3460}
+.b.on{background:#e94560;border-color:#e94560;color:#fff}
+.sr{display:flex;align-items:center;gap:3px}
+.sr input[type="range"]{flex:1;height:3px;-webkit-appearance:none;background:#0f3460;border-radius:2px}
+.sr input[type="range"]::-webkit-slider-thumb{-webkit-appearance:none;width:8px;height:8px;border-radius:50%;background:#e94560;cursor:pointer}
+.sr span{font-size:8px;width:20px;text-align:right;font-family:monospace}
+.main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+.bar{display:flex;align-items:center;gap:6px;padding:6px 8px;background:#1a1a2e;border-bottom:1px solid #0f3460;flex-shrink:0;flex-wrap:wrap}
+.ab{padding:4px 8px;border:none;border-radius:3px;cursor:pointer;font-size:9px;font-weight:600}
+.ab.s{background:#e94560;color:#fff}
+.ab.c{background:#533483;color:#fff}
+.ab.t{background:#ff9800;color:#fff}
+.ab.e{background:#0f3460;color:#fff}
+.bar label{font-size:9px;display:flex;align-items:center;gap:2px;cursor:pointer}
+.bar input[type="checkbox"]{accent-color:#e94560}
+#st{font-size:8px;color:#666;margin-left:auto}
+#st.ok{color:#4caf50}
+#st.er{color:#e94560}
+
+/* Physical Hardware Bezel Frame */
+#cw{flex:1;display:flex;align-items:center;justify-content:center;background:#050508;padding:20px;overflow:auto;width:100%;height:100%}
+.matrix-frame {
+  background: #15151c;
+  padding: 12px;
+  border-radius: 6px;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.8), inset 0 2px 5px rgba(255,255,255,0.05);
+  border: 2px solid #2a2a3d;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+canvas{cursor:crosshair;display:block;max-width:100%;max-height:100%;object-fit:contain;box-shadow: 0 0 10px rgba(0,0,0,0.5)}
+
+#co{position:fixed;bottom:4px;right:4px;background:rgba(26,26,46,.95);padding:3px 8px;border-radius:3px;font-size:10px;font-family:monospace;color:#e94560;border:1px solid #0f3460;z-index:100}
+.warn{font-size:7px;color:#e94560;margin-top:2px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="side">
+<h1>32x8 LED Matrix</h1>
+<div class="g"><label>Tool</label><div class="row">
+<button class="b on" data-t="pen">Pen</button>
+<button class="b" data-t="eraser">Eraser</button>
+<button class="b" data-t="fill">Fill</button>
+</div></div>
+<div class="g"><label>Brightness (max 30)</label>
+<div class="sr"><input type="range" id="br" min="1" max="30" value="20"><span id="brV">20</span></div>
+<div class="warn">256 LEDs. Stay under 30!</div></div>
+<div class="g"><label>Display</label><div class="row">
+<button class="b on" id="gB">Glow</button>
+</div></div>
+<div class="g"><label>Zoom (mm per px)</label>
+<div class="sr"><input type="range" id="zm" min="1" max="20" value="0" step="1"><span id="zmV">fit</span></div>
+<div class="warn">Physical: ~13.5cm x 3.5cm</div></div>
+<div class="g"><label>ESP IP</label>
+<input type="text" id="eIP" value="192.168.4.1" style="width:100%;padding:2px;background:#0f3460;border:1px solid #333;color:#fff;border-radius:2px;font-size:9px;font-family:monospace"></div>
+</div>
+<div class="main">
+<div class="bar">
+<button class="ab s" id="bS">Send All</button>
+<button class="ab c" id="bC">Clear</button>
+<button class="ab t" id="bT">Clock Mode</button>
+<button class="ab e" id="bE">Export PNG</button>
+<label><input type="checkbox" id="rt" checked> Real-time</label>
+<span id="st">Disconnected</span>
+</div>
+<div id="cw">
+  <div class="matrix-frame">
+    <canvas id="cv"></canvas>
+  </div>
+</div>
+</div>
+</div>
+<div id="co">0, 0</div>
+<script>
+const W=32, H=8, cv=document.getElementById('cv'), cx=cv.getContext('2d');
+let tool='pen', drawing=false, showGlow=true;
+let pixels=new Uint8Array(W*H);
+
+const PITCH_MM = 35/H; 
+const PHYS_W = W * PITCH_MM;
+const PHYS_H = 35;
+let mmToPx = 1;
+
+function init(){
+  setTimeout(()=>{fitCanvas();bind();render()},50);
+  window.addEventListener('resize',()=>{fitCanvas();render()});
+}
+
+function fitCanvas(){
+  const cw = document.getElementById('cw');
+  const maxW = cw.clientWidth - 40;
+  const maxH = cw.clientHeight - 40;
+  
+  const scaleX = maxW / PHYS_W;
+  const scaleY = maxH / PHYS_H;
+  
+  mmToPx = Math.max(1, Math.min(scaleX, scaleY));
+  
+  cv.width = Math.ceil(PHYS_W * mmToPx);
+  cv.height = Math.ceil(PHYS_H * mmToPx);
+}
+
+function bind(){
+  document.querySelectorAll('[data-t]').forEach(b=>{
+    b.onclick=()=>{
+      document.querySelectorAll('[data-t]').forEach(x=>x.classList.remove('on'));
+      b.classList.add('on');tool=b.dataset.t;
+    };
+  });
+  cv.addEventListener('mousedown',e=>{drawing=true;drawAt(e)});
+  cv.addEventListener('mousemove',e=>{updCoord(e);if(drawing)drawAt(e)});
+  cv.addEventListener('mouseup',()=>drawing=false);
+  cv.addEventListener('mouseleave',()=>drawing=false);
+  cv.addEventListener('touchstart',e=>{e.preventDefault();drawing=true;drawAt(e)},{passive:false});
+  cv.addEventListener('touchmove',e=>{e.preventDefault();if(drawing)drawAt(e)},{passive:false});
+  cv.addEventListener('touchend',()=>drawing=false);
+  cv.addEventListener('contextmenu',e=>e.preventDefault());
+
+  document.getElementById('br').oninput=e=>{
+    const v=Math.min(30,Math.max(1,+e.target.value));
+    document.getElementById('brV').textContent=v;sendBrightness(v);
+  };
+  document.getElementById('gB').onclick=e=>{showGlow=!showGlow;e.target.classList.toggle('on',showGlow);render()};
+  document.getElementById('zm').oninput=e=>{
+    const v=+e.target.value;
+    if(v===0){fitCanvas();document.getElementById('zmV').textContent='fit'}
+    else{mmToPx=v;cv.width=Math.ceil(PHYS_W*v);cv.height=Math.ceil(PHYS_H*v);document.getElementById('zmV').textContent=v}
+    render();
+  };
+  document.getElementById('bS').onclick=sendFrame;
+  document.getElementById('bC').onclick=clearAll;
+  document.getElementById('bT').onclick=sendTime;
+  document.getElementById('bE').onclick=exportPNG;
+  document.getElementById('eIP').onchange=e=>{baseUrl='http://'+e.target.value};
+}
+
+function pxAt(e){
+  const r=cv.getBoundingClientRect();
+  const ex=e.touches?e.touches[0].clientX:e.clientX;
+  const ey=e.touches?e.touches[0].clientY:e.clientY;
+  const x=Math.floor((ex-r.left)/(PITCH_MM*mmToPx));
+  const y=Math.floor((ey-r.top)/(PITCH_MM*mmToPx));
+  return{x:Math.max(0,Math.min(W-1,x)),y:Math.max(0,Math.min(H-1,y))};
+}
+
+function drawAt(e){
+  const p=pxAt(e);
+  const state = tool==='pen' ? 1 : 0;
+  if(tool==='pen' || tool==='eraser') setPx(p.x,p.y,state);
+  else if(tool==='fill') floodFill(p.x,p.y,1);
+  render();
+  if(document.getElementById('rt').checked) sendPx(p.x,p.y);
+}
+
+function updCoord(e){document.getElementById('co').textContent=pxAt(e).x+', '+pxAt(e).y}
+function setPx(x,y,v){pixels[y*W+x]=v}
+function gPx(x,y){return pixels[y*W+x]}
+
+function floodFill(sx,sy,v){
+  const t=gPx(sx,sy);if(t===v)return;
+  const st=[[sx,sy]],vs=new Set();
+  while(st.length){
+    const[x,y]=st.pop();const k=y*W+x;
+    if(vs.has(k)||x<0||x>=W||y<0||y>=H)continue;
+    if(gPx(x,y)!==t)continue;
+    vs.add(k);setPx(x,y,v);st.push([x+1,y],[x-1,y],[x,y+1],[x,y-1]);
+  }
+}
+
+function render(){
+  cx.fillStyle='#0a0a12';cx.fillRect(0,0,cv.width,cv.height);
+  const pxS=PITCH_MM*mmToPx;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    if(gPx(x,y)){
+      if(showGlow){cx.shadowBlur=pxS/2;cx.shadowColor='#ff0000'}
+      cx.fillStyle='#ff0000';
+      cx.fillRect(x*pxS,y*pxS,pxS,pxS);
+      cx.shadowBlur=0;
+    }
+  }
+}
+
+let baseUrl='http://192.168.4.1';
+function setSt(m,t){const e=document.getElementById('st');e.textContent=m;e.className=t||'';}
+
+async function sendFrame(){
+  setSt('Sending...','');
+  const px=[];
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const on=gPx(x,y);
+    px.push({x,y,r:on?255:0,g:0,b:0});
+  }
+  
+  try{
+    const r=await fetch(baseUrl+'/api/pixels',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({pixels:px})
+    });
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    setSt('Sent!','ok');setTimeout(()=>setSt('Connected','ok'),1500);
+  } catch(e){
+    setSt('Error: '+e.message,'er');
+  }
+}
+
+async function sendPx(x,y){
+  const on=gPx(x,y);
+  try{
+    await fetch(baseUrl+'/api/pixel',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({x,y,r:on?255:0,g:0,b:0})
+    });
+    setSt('Connected','ok');
+  } catch(e){
+    setSt('Error: '+e.message,'er')
+  }
+}
+
+async function sendTime(){
+  setSt('Syncing Clock...','');
+  const now = new Date();
+  try{
+    const r = await fetch(baseUrl+'/api/clock',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({h:now.getHours(), m:now.getMinutes(), s:now.getSeconds()})
+    });
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    setSt('Clock Synced!','ok');
+  }catch(e){
+    setSt('Error: '+e.message,'er');
+  }
+}
+
+async function sendBrightness(v){
+  try{await fetch(baseUrl+'/api/brightness',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({brightness:v})})}catch(e){}
+}
+
+async function clearAll(){
+  pixels.fill(0);render();
+  try{await fetch(baseUrl+'/api/clear',{method:'POST'});setSt('Cleared','ok')}catch(e){setSt('Error: '+e.message,'er')}
+}
+
+function exportPNG(){
+  const e=document.createElement('canvas');e.width=W;e.height=H;const x=e.getContext('2d');
+  x.fillStyle='#000';x.fillRect(0,0,W,H);
+  x.fillStyle='#ff0000';
+  for(let y=0;y<H;y++)for(let i=0;i<W;i++){if(gPx(i,y))x.fillRect(i,y,1,1)}
+  const l=document.createElement('a');l.download='led_'+Date.now()+'.png';l.href=e.toDataURL();l.click();
+}
+
+init();
+</script>
+</body>
+</html>
